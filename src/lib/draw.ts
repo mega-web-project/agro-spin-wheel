@@ -1,4 +1,5 @@
 import { getDb, uid } from "./db";
+import { isAirConditionGift } from "./data";
 import { randomInt } from "./random";
 import type { DrawSession, Employee, Gift, Winner } from "./types";
 
@@ -111,9 +112,11 @@ export async function drawWinner(sessionId: string, opts: DrawOptions = {}): Pro
     const eligible = employees.filter((e) => !won.has(e.id));
     if (eligible.length === 0) throw new DrawError("NO_ELIGIBLE", "All employees have already won.");
 
-    const gifts = (await db.gifts.where("sessionId").equals(sessionId).toArray()).filter(
+    const giftsInStock = (await db.gifts.where("sessionId").equals(sessionId).toArray()).filter(
       (g) => g.quantity - g.awarded > 0,
     );
+    const otherGifts = giftsInStock.filter((g) => !isAirConditionGift(g.name));
+    const gifts = otherGifts.length ? otherGifts : giftsInStock;
     const units = gifts.reduce((s, g) => s + (g.quantity - g.awarded), 0);
     if (units <= 0) throw new DrawError("NO_GIFTS", "No more gifts are available.");
 
@@ -124,7 +127,7 @@ export async function drawWinner(sessionId: string, opts: DrawOptions = {}): Pro
     gifts.sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
     let gift = gifts[0];
     if (opts.giftPick === "type") {
-      // One equal wheel slice per gift type with stock left.
+      // One equal wheel slice per gift type with stock left; AIR CONDITION is reserved until last.
       gift = gifts[randomInt(gifts.length)];
     } else {
       // Each remaining gift UNIT is equally likely, so quantities act as weights.

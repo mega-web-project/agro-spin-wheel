@@ -14,6 +14,7 @@ import { WinnerReveal, type RevealStage } from "@/components/event/winner-reveal
 import { Wheel, indexAtRotation, targetRotation, type WheelEntry } from "@/components/wheel/wheel";
 import { useCurrentDrawState } from "@/hooks/use-app-data";
 import { getDb } from "@/lib/db";
+import { isAirConditionGift } from "@/lib/data";
 import { acknowledgeWinner, drawWinner, DrawError } from "@/lib/draw";
 import { errorMessage } from "@/lib/format";
 import { randomFloat, randomInt, shuffle } from "@/lib/random";
@@ -63,7 +64,11 @@ export default function EventPage() {
     const kept = entriesRef.current.filter((e) => byId.has(e.id)).map((e) => byId.get(e.id)!);
     const keptIds = new Set(kept.map((e) => e.id));
     const extra = shuffle([...byId.values()].filter((e) => !keptIds.has(e.id)));
-    const next = [...kept, ...extra].slice(0, MAX_SEGMENTS);
+    const ordered = [...kept, ...extra];
+    const next =
+      mode === "gifts"
+        ? [...ordered.filter((e) => !isAirConditionGift(e.label)), ...ordered.filter((e) => isAirConditionGift(e.label))].slice(-MAX_SEGMENTS)
+        : ordered.slice(0, MAX_SEGMENTS);
     entriesRef.current = next;
     setEntries(next);
     // eslint-disable-next-line react-hooks/exhaustive-deps

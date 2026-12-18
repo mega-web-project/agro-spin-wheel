@@ -14,6 +14,7 @@ const clean = (v?: string) => {
   return t ? t : undefined;
 };
 export const normalizeName = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
+export const isAirConditionGift = (name: string) => normalizeName(name) === "air condition";
 
 /* ----------------------------- Sessions ----------------------------- */
 

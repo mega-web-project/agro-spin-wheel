@@ -72,6 +72,23 @@ describe("draw integrity", () => {
     expect(await code(drawWinner(s.id, { giftPick: "type" }))).toMatch(/NO_GIFTS|SESSION_NOT_ACTIVE/);
   });
 
+  it("reserves AIR CONDITION until all other gift stock is awarded", async () => {
+    for (const giftPick of ["type", "unit"] as const) {
+      const s = await createSession({ name: `Final prize ${giftPick}` });
+      await bulkAddEmployees(s.id, [{ name: "Employee 1" }, { name: "Employee 2" }]);
+      await addGift(s.id, { name: "AIR CONDITION", quantity: 1 });
+      await addGift(s.id, { name: "Coffee Maker", quantity: 1 });
+      await setSessionStatus(s.id, "active");
+
+      const first = await drawWinner(s.id, { giftPick });
+      expect(first.giftName).toBe("Coffee Maker");
+      await acknowledgeWinner(first.id);
+
+      const last = await drawWinner(s.id, { giftPick });
+      expect(last.giftName).toBe("AIR CONDITION");
+    }
+  });
+
   it("refuses a new draw until the previous winner is acknowledged", async () => {
     const s = await setup();
     await drawWinner(s.id);
