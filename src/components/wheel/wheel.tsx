@@ -1,14 +1,12 @@
 "use client";
 
-import { memo, useId, useMemo } from "react";
+import { memo, useMemo } from "react";
 import { motion, type MotionValue } from "framer-motion";
 import { cn } from "@/lib/utils";
 
 export interface WheelEntry {
   id: string;
   label: string;
-  /** Optional image (data URL) shown near the rim, e.g. a gift photo. */
-  image?: string;
 }
 
 const R = 470; // segment radius inside a 1000x1000 viewBox
@@ -66,7 +64,6 @@ function truncate(s: string, max: number) {
 }
 
 const Segments = memo(function Segments({ entries, palette }: { entries: WheelEntry[]; palette: string[] }) {
-  const uid = useId().replace(/:/g, "");
   const n = entries.length;
   const colors = useMemo(() => {
     const p = palette.length ? palette : ["#6d28d9", "#d4a017"];
@@ -91,12 +88,8 @@ const Segments = memo(function Segments({ entries, palette }: { entries: WheelEn
   const a = 360 / n;
   const arcHeight = n === 1 ? 200 : 2 * 330 * Math.sin(((a / 2) * Math.PI) / 180);
   const maxChars = n > 40 ? 16 : 22;
-  // Gift photos near the rim when there is room for them.
-  const withImages = n <= 16 && entries.some((e) => e.image);
-  const imgR = R - 110;
-  const img = withImages ? Math.min(130, n === 1 ? 130 : 2 * imgR * Math.sin(((a / 2) * Math.PI) / 180) * 0.72) : 0;
-  const textEnd = R - 34 - (img ? img + 16 : 0);
-  const radialSpace = textEnd - HUB - 36; // keep labels clear of the gold hub ring
+  const textEnd = R - 34;
+  const radialSpace = textEnd - HUB - 36;
 
   return (
     <g>
@@ -107,32 +100,14 @@ const Segments = memo(function Segments({ entries, palette }: { entries: WheelEn
       )}
       {/* subtle inner shading for depth */}
       <circle r={R} fill="url(#wheel-shade)" />
-      {img > 0 && (
-        <defs>
-          <clipPath id={`${uid}-clip`} clipPathUnits="userSpaceOnUse">
-            <circle r={img / 2} />
-          </clipPath>
-        </defs>
-      )}
       {entries.map((e, i) => {
         const label = truncate(e.label, maxChars);
-        // With gift photos the radial space is short, so wide slices get two-line labels instead.
-        const lines = img > 0 && arcHeight > 120 && label.length > 7 && label.includes(" ") ? splitInTwo(label) : [label];
+        const lines = arcHeight > 120 && label.length > 7 && label.includes(" ") ? splitInTwo(label) : [label];
         const longest = Math.max(...lines.map((l) => l.length), 4);
         const size = Math.max(9, Math.min(46, (arcHeight * 0.62) / lines.length, radialSpace / (0.66 * longest)));
         const dark = luminance(colors[i]) > 0.45;
         return (
           <g key={e.id} transform={`rotate(${i * a + a / 2 - 90})`}>
-            {img > 0 && (
-              <g transform={`translate(${R - 34 - img / 2} 0) rotate(90)`}>
-                <circle r={img / 2 + 4} fill="#fff" stroke="rgba(255,215,120,0.9)" strokeWidth={3} />
-                {e.image ? (
-                  <image href={e.image} x={-img / 2} y={-img / 2} width={img} height={img} clipPath={`url(#${uid}-clip)`} preserveAspectRatio="xMidYMid slice" />
-                ) : (
-                  <text textAnchor="middle" dominantBaseline="central" fontSize={img * 0.55}>🎁</text>
-                )}
-              </g>
-            )}
             <text
               x={textEnd}
               y={0}

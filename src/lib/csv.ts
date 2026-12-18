@@ -1,4 +1,4 @@
-import type { EmployeeInput } from "./data";
+import type { EmployeeInput, GiftInput } from "./data";
 
 /** RFC 4180-style CSV parser (quotes, escaped quotes, CRLF, embedded newlines). */
 export function parseCsv(text: string, delimiter = ","): string[][] {
@@ -83,4 +83,39 @@ export function parseEmployees(text: string): EmployeeInput[] {
   }
   // Headerless: name[, department[, code[, email]]]
   return rows.map((r) => ({ name: r[0] ?? "", department: r[1], employeeCode: r[2], email: r[3] }));
+}
+
+export function parseGifts(text: string): GiftInput[] {
+  const trimmed = text.trim();
+  if (!trimmed) return [];
+  const firstLine = trimmed.split(/\r?\n/)[0];
+  const delimiter = detectDelimiter(firstLine);
+  const rows = parseCsv(trimmed, delimiter);
+  if (!rows.length) return [];
+
+  const header = rows[0].map((h) => h.toLowerCase().replace(/[_]/g, " ").trim());
+  const nameAliases = ["name", "gift", "gift name", "prize", "prize name"];
+  const descriptionAliases = ["description", "details", "detail", "gift description"];
+  const quantityAliases = ["quantity", "qty", "stock", "units", "count"];
+  const nameIndex = header.findIndex((h) => nameAliases.includes(h));
+  const descriptionIndex = header.findIndex((h) => descriptionAliases.includes(h));
+  const quantityIndex = header.findIndex((h) => quantityAliases.includes(h));
+  const hasHeader = nameIndex >= 0 || quantityIndex >= 0;
+
+  const dataRows = hasHeader ? rows.slice(1) : rows;
+  return dataRows.map((r) => {
+    const name = hasHeader ? r[nameIndex] ?? "" : r[0] ?? "";
+    const description = hasHeader
+      ? (descriptionIndex >= 0 ? r[descriptionIndex] : undefined)
+      : r[1];
+    const quantityText = hasHeader
+      ? (quantityIndex >= 0 ? r[quantityIndex] : "1")
+      : r[2] || "1";
+    const quantity = Number(quantityText);
+    return {
+      name,
+      description: description?.trim() || undefined,
+      quantity: Number.isInteger(quantity) ? quantity : 0,
+    };
+  });
 }

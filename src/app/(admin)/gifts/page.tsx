@@ -1,7 +1,7 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { AlertTriangle, Gift as GiftIcon, ImagePlus, Minus, Pencil, Plus, Trash2, X } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import { AlertTriangle, FileUp, Gift as GiftIcon, ImagePlus, Minus, Pencil, Plus, Trash2, Upload, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -13,7 +13,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { EmptyState, LoadingBlock, NoSessionState, PageHeader } from "@/components/admin/page-header";
 import { useCurrentDrawState } from "@/hooks/use-app-data";
-import { addGift, deleteGift, updateGift, type GiftInput } from "@/lib/data";
+import { downloadFile } from "@/lib/backup";
+import { parseGifts } from "@/lib/csv";
+import { addGift, bulkAddGifts, deleteGift, normalizeName, updateGift, type GiftInput } from "@/lib/data";
 import { errorMessage } from "@/lib/format";
 import { fileToResizedDataUrl } from "@/lib/image";
 import type { Gift } from "@/lib/types";
@@ -21,6 +23,7 @@ import type { Gift } from "@/lib/types";
 export default function GiftsPage() {
   const state = useCurrentDrawState();
   const [editing, setEditing] = useState<Gift | "new" | null>(null);
+  const [importing, setImporting] = useState(false);
   const [deleting, setDeleting] = useState<Gift | null>(null);
 
   if (!state) return <LoadingBlock />;
@@ -33,9 +36,14 @@ export default function GiftsPage() {
         title="Gifts"
         description={`${state.gifts.length} gift types · ${state.giftUnitsTotal} units total · ${state.giftUnitsRemaining} remaining`}
         actions={
-          <Button onClick={() => setEditing("new")}>
-            <Plus /> Add gift
-          </Button>
+          <>
+            <Button variant="outline" onClick={() => setImporting(true)}>
+              <Upload /> Import gifts
+            </Button>
+            <Button onClick={() => setEditing("new")}>
+              <Plus /> Add gift
+            </Button>
+          </>
         }
       />
 
@@ -53,9 +61,14 @@ export default function GiftsPage() {
           title="No gifts yet"
           description="Add the prizes for this draw with a photo and quantity. Each spin assigns exactly one gift unit at random, weighted by remaining stock."
           action={
-            <Button onClick={() => setEditing("new")}>
-              <Plus /> Add your first gift
-            </Button>
+            <div className="flex gap-2">
+              <Button variant="outline" onClick={() => setImporting(true)}>
+                <Upload /> Import gifts
+              </Button>
+              <Button onClick={() => setEditing("new")}>
+                <Plus /> Add your first gift
+              </Button>
+            </div>
           }
         />
       ) : (
@@ -114,6 +127,7 @@ export default function GiftsPage() {
       )}
 
       <GiftDialog sessionId={state.session.id} gift={editing} onClose={() => setEditing(null)} />
+      <GiftImportDialog sessionId={state.session.id} existing={state.gifts} open={importing} onClose={() => setImporting(false)} />
       <ConfirmDialog
         open={!!deleting}
         onOpenChange={(v) => !v && setDeleting(null)}
@@ -131,6 +145,119 @@ export default function GiftsPage() {
         }}
       />
     </>
+  );
+}
+
+function GiftImportDialog({ sessionId, existing, open, onClose }: { sessionId: string; existing: Gift[]; open: boolean; onClose: () => void }) {
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const parsed = useMemo(() => parseGifts(text).filter((r) => r.name?.trim()), [text]);
+  const preview = useMemo(() => {
+    const keys = new Set(existing.map((g) => normalizeName(g.name)));
+    let dupes = 0;
+    let invalid = 0;
+    for (const r of parsed) {
+      if (!Number.isInteger(r.quantity) || r.quantity < 1 || r.quantity > 100000) {
+        invalid++;
+        continue;
+      }
+      const k = normalizeName(r.name);
+      if (keys.has(k)) dupes++;
+      else keys.add(k);
+    }
+    return { total: parsed.length, dupes, invalid, usable: parsed.length - dupes - invalid };
+  }, [parsed, existing]);
+
+  const close = () => {
+    setText("");
+    onClose();
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={(v) => !v && close()}>
+      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>Import gifts</DialogTitle>
+          <DialogDescription>
+            Paste one gift per line (Name, Description, Quantity), or upload a CSV with a header row such as{" "}
+            <code>Name,Description,Quantity</code>.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="flex flex-wrap gap-2">
+          <input
+            ref={fileRef}
+            type="file"
+            accept=".csv,.txt,text/csv,text/plain"
+            className="hidden"
+            onChange={async (e) => {
+              const f = e.target.files?.[0];
+              if (f) setText(await f.text());
+              e.target.value = "";
+            }}
+          />
+          <Button variant="outline" size="sm" onClick={() => fileRef.current?.click()}>
+            <FileUp /> Choose CSV file
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() =>
+              downloadFile("gifts-template.csv", "Name,Description,Quantity\nSamsung Galaxy Phone,256 GB storage,2\nWireless Headphones,Noise cancelling,5\n", "text/csv")
+            }
+          >
+            Download template
+          </Button>
+        </div>
+        <Textarea
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          rows={10}
+          placeholder={"Samsung Galaxy Phone, 256 GB storage, 2\nWireless Headphones, Noise cancelling, 5\nPower Bank"}
+          className="max-h-[40dvh] min-h-40 overflow-y-auto font-mono text-sm"
+          aria-label="Gifts to import"
+        />
+        {preview.total > 0 && (
+          <div className="rounded-lg border bg-muted/50 p-3 text-sm">
+            <p>
+              <strong>{preview.usable}</strong> new gift(s) will be added.
+              {preview.dupes > 0 && <span className="text-amber-700"> {preview.dupes} duplicate(s) will be skipped.</span>}
+              {preview.invalid > 0 && <span className="text-destructive"> {preview.invalid} invalid quantity row(s) will be skipped.</span>}
+            </p>
+            <p className="mt-1 truncate text-muted-foreground">
+              Preview: {parsed.slice(0, 5).map((r) => `${r.name} × ${r.quantity || "?"}`).join(" · ")}
+              {parsed.length > 5 && " …"}
+            </p>
+          </div>
+        )}
+        <DialogFooter>
+          <Button variant="outline" onClick={close}>
+            Cancel
+          </Button>
+          <Button
+            disabled={busy || preview.usable <= 0}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                const valid = parsed.filter(
+                  (r) => Number.isInteger(r.quantity) && r.quantity >= 1 && r.quantity <= 100000,
+                );
+                const r = await bulkAddGifts(sessionId, valid);
+                toast.success(`Imported ${r.added.length} gift(s).${r.skipped.length ? ` Skipped ${r.skipped.length} duplicate(s).` : ""}`);
+                close();
+              } catch (e) {
+                toast.error(errorMessage(e));
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            Import {preview.usable > 0 ? preview.usable : ""}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

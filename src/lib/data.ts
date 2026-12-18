@@ -205,6 +205,46 @@ function validateQuantity(q: number) {
   if (!Number.isInteger(q) || q < 1 || q > 100000) throw new DataError("Quantity must be a whole number of at least 1.");
 }
 
+function giftDuplicateKey(g: { name: string }) {
+  return normalizeName(g.name);
+}
+
+export async function bulkAddGifts(sessionId: string, rows: GiftInput[]) {
+  const db = getDb();
+  return db.transaction("rw", [db.sessions, db.gifts], async () => {
+    if (!(await db.sessions.get(sessionId))) throw new DataError("Session not found.");
+    const existing = await db.gifts.where("sessionId").equals(sessionId).toArray();
+    const keys = new Set(existing.map(giftDuplicateKey));
+    const now = Date.now();
+    const added: Gift[] = [];
+    const skipped: GiftInput[] = [];
+    for (const [i, r] of rows.entries()) {
+      const name = r.name?.trim().replace(/\s+/g, " ");
+      if (!name) continue;
+      validateQuantity(r.quantity);
+      const gift: Gift = {
+        id: uid(),
+        sessionId,
+        name,
+        description: clean(r.description),
+        image: r.image,
+        quantity: r.quantity,
+        awarded: 0,
+        createdAt: now + i,
+      };
+      const k = giftDuplicateKey(gift);
+      if (keys.has(k)) {
+        skipped.push(r);
+        continue;
+      }
+      keys.add(k);
+      added.push(gift);
+    }
+    if (added.length) await db.gifts.bulkAdd(added);
+    return { added, skipped };
+  });
+}
+
 export async function addGift(sessionId: string, input: GiftInput) {
   const name = input.name.trim();
   if (!name) throw new DataError("Gift name is required.");

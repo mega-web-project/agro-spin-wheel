@@ -49,7 +49,7 @@ export default function EventPage() {
   // Gift-first: the wheel shows the gifts that still have stock. Otherwise it shows eligible employees.
   const sourceKey =
     mode === "gifts"
-      ? "g:" + giftsInStock.map((g) => `${g.id}:${g.name}:${g.image?.length ?? 0}`).join("|")
+      ? "g:" + giftsInStock.map((g) => `${g.id}:${g.name}`).join("|")
       : "e:" + (data?.eligible.map((e) => e.id).join("|") ?? "");
 
   // Rebuild the wheel from the live eligible list, but only while idle:
@@ -57,7 +57,7 @@ export default function EventPage() {
   useEffect(() => {
     if (!data || phase !== "idle") return;
     const source: WheelEntry[] =
-      mode === "gifts" ? giftsInStock.map((g) => ({ id: g.id, label: g.name, image: g.image })) : data.eligible.map((e) => ({ id: e.id, label: e.name }));
+      mode === "gifts" ? giftsInStock.map((g) => ({ id: g.id, label: g.name })) : data.eligible.map((e) => ({ id: e.id, label: e.name }));
     const byId = new Map(source.map((e) => [e.id, e]));
     // Keep existing order (the wheel just loses the winner's slice), then top up with new names.
     const kept = entriesRef.current.filter((e) => byId.has(e.id)).map((e) => byId.get(e.id)!);

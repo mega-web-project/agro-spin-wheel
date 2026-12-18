@@ -5,6 +5,7 @@ import { acknowledgeWinner, drawWinner, DrawError, loadDrawState, markRevealed }
 import {
   addGift,
   bulkAddEmployees,
+  bulkAddGifts,
   createSession,
   deleteEmployees,
   deleteGift,
@@ -13,7 +14,7 @@ import {
   updateGift,
 } from "../src/lib/data";
 import { exportAll, exportSession, restoreBackup, validateBackup } from "../src/lib/backup";
-import { parseEmployees } from "../src/lib/csv";
+import { parseEmployees, parseGifts } from "../src/lib/csv";
 
 let n = 0;
 beforeEach(async () => {
@@ -247,5 +248,26 @@ describe("csv import", () => {
     const r = await bulkAddEmployees(s.id, [{ name: "A  b" }, { name: "a b" }, { name: "C", employeeCode: "1" }, { name: "D", employeeCode: "1" }]);
     expect(r.added).toHaveLength(2);
     expect(r.skipped).toHaveLength(2);
+  });
+
+  it("parses and bulk imports gifts", async () => {
+    const csv = 'Gift Name,Description,Quantity\r\n"Phone, Pro","256 GB",2\r\nHeadphones,Noise cancelling,5\r\n';
+    expect(parseGifts(csv)).toEqual([
+      { name: "Phone, Pro", description: "256 GB", quantity: 2 },
+      { name: "Headphones", description: "Noise cancelling", quantity: 5 },
+    ]);
+    expect(parseGifts("Power Bank\nWater Bottle, Bottle, 3")).toEqual([
+      { name: "Power Bank", description: undefined, quantity: 1 },
+      { name: "Water Bottle", description: "Bottle", quantity: 3 },
+    ]);
+
+    const s = await createSession({ name: "gifts" });
+    const r = await bulkAddGifts(s.id, [
+      { name: "Phone", description: "New", quantity: 2 },
+      { name: " phone ", quantity: 3 },
+      { name: "Headphones", quantity: 5 },
+    ]);
+    expect(r.added).toHaveLength(2);
+    expect(r.skipped).toHaveLength(1);
   });
 });
